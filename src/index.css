@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================
+   Variabel warna & transisi
+   ============================ */
+:root {
+  --bg: #F8FAFC;
+  --card: #FFFFFF;
+  --text: #0F172A;
+  --primary: #0F766E;
+  --amber: #F59E0B;
+}
+
+.dark {
+  --bg: #0F172A;
+  --card: #1E293B;
+  --text: #F1F5F9;
+  --primary: #2DD4BF;
+  --amber: #FBBF24;
+}
+
+/* ============================
+   Base styles
+   ============================ */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  transition: background-color 0.3s ease, color 0.3s ease;
+  min-height: 100vh;
+}
+
+/* ============================
+   Focus accessibility
+   ============================ */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ============================
+   Scrollbar (opsional, modern)
+   ============================ */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; }
+.dark ::-webkit-scrollbar-thumb { background: #334155; }
+
+/* ============================
+   Animasi: hormati prefers-reduced-motion
+   ============================ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================
+   CSS cetak (Print / PDF)
+   - Ukuran A4, latar terang
+   ============================ */
+@media print {
+  nav,
+  .no-print,
+  button:not(.print-show),
+  footer {
+    display: none !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11pt;
+  }
+
+  .print-container {
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  table {
+    page-break-inside: avoid;
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 4pt 6pt;
+    font-size: 9pt;
+  }
+
+  .print-break-before {
+    page-break-before: always;
+  }
+
+  .print-hidden {
+    display: none !important;
+  }
+}
+
+/* ============================
+   Utility classes kustom
+   ============================ */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
