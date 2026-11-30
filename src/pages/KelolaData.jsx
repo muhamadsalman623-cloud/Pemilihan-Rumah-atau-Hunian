@@ -1,16 +1,23 @@
 // src/pages/KelolaData.jsx
-// Halaman Kelola Data: tambah, ubah, hapus, upload foto, preview V langsung
+// Halaman Kelola Data: tambah, ubah, hapus rumah, isian kriteria dinamis, upload foto
 
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
-import { Plus, Pencil, Trash2, RotateCcw, Upload, AlertCircle, CheckCircle2, X, Eye } from 'lucide-react'
+import { Plus, Pencil, Trash2, RotateCcw, Upload, AlertCircle, CheckCircle2, X } from 'lucide-react'
 import { useData } from '../App.jsx'
+import { fieldKeyKriteria, getNilaiAlternatif } from '../data/kriteria.js'
 import { SKALA_KEAMANAN } from '../lib/keamanan.js'
-import { hitungSemua } from '../lib/saw.js'
-import { buatKodeBaru, adalahDataContoh, resetAlternatif } from '../lib/storage.js'
-import { parseAngka, formatRupiah, formatM2, formatKm, formatDesimal, formatDesimal2 } from '../lib/format.js'
+import {
+  buatKodeBaru,
+  adalahDataContoh,
+  resetAlternatif,
+  bolehHapusAlternatif,
+  validasiNilaiKriteria,
+} from '../lib/storage.js'
+import { formatDesimal, formatDesimal2, formatNilaiKriteria } from '../lib/format.js'
 import RumahGambar from '../components/RumahGambar.jsx'
 import StarRating from '../components/StarRating.jsx'
+import BannerDataKosong from '../components/BannerDataKosong.jsx'
 
 // ─── Kompres foto ke JPEG maks 900px ─────────────────────────────────────────
 function kompresGambar(file) {
@@ -33,79 +40,48 @@ function kompresGambar(file) {
       const ctx = canvas.getContext('2d')
       ctx.drawImage(img, 0, 0, width, height)
       URL.revokeObjectURL(url)
-      resolve(canvas.toDataURL('image/jpeg', 0.82))  // kualitas 82%
+      resolve(canvas.toDataURL('image/jpeg', 0.82))
     }
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Gagal membaca gambar')) }
     img.src = url
   })
 }
 
-// ─── Form tambah/ubah ─────────────────────────────────────────────────────────
-const FORM_AWAL = {
-  nama: '', keterangan: '',
-  b1: '', b2: '', b3: '', b4: '', b5: '', b6: '',
-  foto1: '', foto2: '',
+function buatFormAwal(kriteria, rumahEdit) {
+  const nilai = {}
+  kriteria.forEach((k) => {
+    const key = fieldKeyKriteria(k.kode)
+    const v = rumahEdit ? getNilaiAlternatif(rumahEdit, k.kode) : undefined
+    nilai[key] = v !== undefined ? String(v).replace('.', ',') : ''
+  })
+  return {
+    nama: rumahEdit?.nama || '',
+    keterangan: rumahEdit?.keterangan || '',
+    foto1: rumahEdit?.foto1 || '',
+    foto2: rumahEdit?.foto2 || '',
+    nilai,
+  }
 }
 
-function validasi(form) {
-  const err = {}
-  if (!form.nama.trim()) err.nama = 'Nama wajib diisi'
-
-  const b1 = parseAngka(form.b1)
-  const b2 = parseAngka(form.b2)
-  const b3 = parseAngka(form.b3)
-  const b4 = parseAngka(form.b4)
-  const b5 = parseAngka(form.b5)
-
-  if (!form.b1 || b1 <= 0) err.b1 = 'Biaya harus lebih dari 0'
-  if (!form.b2 || b2 <= 0) err.b2 = 'Luas bangunan harus lebih dari 0'
-  if (!form.b3 || b3 <= 0) err.b3 = 'Jarak harus lebih dari 0'
-  if (form.b4 === '' || b4 < 0) err.b4 = 'Luas parkir minimal 0'
-  if (!form.b5 || b5 <= 0) err.b5 = 'Luas lahan harus lebih dari 0'
-  if (!form.b6) err.b6 = 'Tingkat keamanan wajib dipilih'
-
-  return err
-}
-
-function FormRumah({ rumahEdit, onSimpan, onBatal }) {
-  const [form, setForm] = useState(() => rumahEdit
-    ? {
-        nama: rumahEdit.nama,
-        keterangan: rumahEdit.keterangan || '',
-        b1: String(rumahEdit.b1),
-        b2: String(rumahEdit.b2),
-        b3: String(rumahEdit.b3),
-        b4: String(rumahEdit.b4),
-        b5: String(rumahEdit.b5),
-        b6: String(rumahEdit.b6),
-        foto1: rumahEdit.foto1 || '',
-        foto2: rumahEdit.foto2 || '',
-      }
-    : { ...FORM_AWAL }
-  )
+function FormRumah({ kriteria, rumahEdit, onSimpan, onBatal }) {
+  const [form, setForm] = useState(() => buatFormAwal(kriteria, rumahEdit))
   const [err, setErr] = useState({})
   const [uploadErr, setUploadErr] = useState('')
 
-  // Preview nilai V dengan data form saat ini
-  const previewHasil = useMemo(() => {
-    const b1 = parseAngka(form.b1), b2 = parseAngka(form.b2)
-    const b3 = parseAngka(form.b3), b4 = parseAngka(form.b4)
-    const b5 = parseAngka(form.b5), b6 = parseInt(form.b6)
-    if (!b1 || !b2 || !b3 || b4 < 0 || !b5 || !b6) return null
+  useEffect(() => {
+    setForm(buatFormAwal(kriteria, rumahEdit))
+    setErr({})
+  }, [kriteria, rumahEdit])
 
-    // Simulasi: ganti data rumah ini dengan nilai form
-    const dummy = [{
-      kode: rumahEdit?.kode || '__BARU__',
-      nama: form.nama || 'Baru',
-      b1, b2, b3, b4, b5, b6,
-    }]
-    if (dummy.length < 2) return null
-    return null  // akan dihitung dengan context data di bawah
-  }, [form, rumahEdit])
-
-  const ubah = (field) => (e) => {
+  const ubahUmum = (field) => (e) => {
     setForm((prev) => ({ ...prev, [field]: e.target.value }))
     setErr((prev) => ({ ...prev, [field]: '' }))
+  }
+
+  const ubahNilai = (key) => (e) => {
+    const val = e.target.value
+    setForm((prev) => ({ ...prev, nilai: { ...prev.nilai, [key]: val } }))
+    setErr((prev) => ({ ...prev, [key]: '' }))
   }
 
   const handleUpload = async (e, field) => {
@@ -121,60 +97,53 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
   }
 
   const handleSimpan = () => {
-    const kesalahan = validasi(form)
+    const kesalahan = {}
+    if (!form.nama.trim()) kesalahan.nama = 'Nama hunian wajib diisi.'
+
+    const hasilNilai = {}
+    kriteria.forEach((k) => {
+      const key = fieldKeyKriteria(k.kode)
+      const res = validasiNilaiKriteria(k, form.nilai[key])
+      if (!res.valid) {
+        kesalahan[key] = res.pesan
+      } else {
+        hasilNilai[key] = res.nilai
+      }
+    })
+
     if (Object.keys(kesalahan).length > 0) {
       setErr(kesalahan)
       return
     }
+
     onSimpan({
       nama: form.nama.trim(),
       keterangan: form.keterangan.trim(),
-      b1: parseAngka(form.b1),
-      b2: parseAngka(form.b2),
-      b3: parseAngka(form.b3),
-      b4: parseAngka(form.b4),
-      b5: parseAngka(form.b5),
-      b6: parseInt(form.b6),
       foto1: form.foto1,
       foto2: form.foto2,
+      ...hasilNilai,
     })
   }
 
-  const FieldText = ({ field, label, satuan, placeholder, min }) => (
-    <div>
-      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-        {label} {satuan && <span className="font-normal text-slate-400">({satuan})</span>}
-      </label>
-      <input
-        type="text"
-        inputMode="decimal"
-        placeholder={placeholder}
-        value={form[field]}
-        onChange={ubah(field)}
-        className={`w-full px-3 py-2.5 rounded-xl border text-sm
-          bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-100
-          focus:outline-none focus:ring-2 focus:ring-primary-500 transition-colors
-          ${err[field] ? 'border-red-400 dark:border-red-500' : 'border-slate-200 dark:border-slate-700'}`}
-      />
-      {err[field] && <p className="text-xs text-red-500 mt-1">{err[field]}</p>}
-    </div>
-  )
+  const kriteriaAngka = kriteria.filter((k) => k.tipeIsian !== 'skala')
+  const kriteriaSkala = kriteria.filter((k) => k.tipeIsian === 'skala')
 
   return (
     <div className="bg-white dark:bg-[#1E293B] rounded-2xl shadow-card border border-slate-100 dark:border-slate-700 p-6">
       <h2 className="font-bold text-slate-800 dark:text-slate-100 text-lg mb-5">
-        {rumahEdit ? `Ubah: ${rumahEdit.nama}` : 'Tambah Hunian Baru'}
+        {rumahEdit ? `Ubah: ${rumahEdit.kode} — ${rumahEdit.nama}` : 'Tambah Hunian Baru'}
       </h2>
 
       <div className="grid sm:grid-cols-2 gap-4 mb-5">
-        {/* Nama */}
         <div className="sm:col-span-2">
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Nama Hunian</label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            Nama Hunian *
+          </label>
           <input
             type="text"
             placeholder="Contoh: Rumah Type 45"
             value={form.nama}
-            onChange={ubah('nama')}
+            onChange={ubahUmum('nama')}
             className={`w-full px-3 py-2.5 rounded-xl border text-sm
               bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-100
               focus:outline-none focus:ring-2 focus:ring-primary-500
@@ -183,61 +152,105 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
           {err.nama && <p className="text-xs text-red-500 mt-1">{err.nama}</p>}
         </div>
 
-        {/* Keterangan */}
         <div className="sm:col-span-2">
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Keterangan (opsional)</label>
-          <input type="text" placeholder="Deskripsi singkat..." value={form.keterangan} onChange={ubah('keterangan')}
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            Keterangan (opsional)
+          </label>
+          <input
+            type="text"
+            placeholder="Deskripsi singkat..."
+            value={form.keterangan}
+            onChange={ubahUmum('keterangan')}
             className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm
               bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-100
-              focus:outline-none focus:ring-2 focus:ring-primary-500" />
+              focus:outline-none focus:ring-2 focus:ring-primary-500"
+          />
         </div>
 
-        <FieldText field="b1" label="Biaya Hunian" satuan="Rp/bulan" placeholder="1200000" />
-        <FieldText field="b2" label="Luas Bangunan" satuan="m²" placeholder="36" />
-        <FieldText field="b3" label="Jarak ke Kampus/Kerja" satuan="km" placeholder="2" />
-        <FieldText field="b4" label="Luas Parkir" satuan="m² (0 jika tidak ada)" placeholder="0" />
-        <FieldText field="b5" label="Luas Lahan" satuan="m²" placeholder="40" />
-      </div>
-
-      {/* Keamanan radio kartu */}
-      <div className="mb-5">
-        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">
-          Tingkat Keamanan (B6)
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          {SKALA_KEAMANAN.map((sk) => (
-            <label
-              key={sk.tingkat}
-              className={`cursor-pointer rounded-xl border-2 p-3 text-center transition-all
-                ${form.b6 === String(sk.tingkat)
-                  ? 'border-primary-600 bg-primary-50 dark:bg-primary-900/40'
-                  : 'border-slate-200 dark:border-slate-700 hover:border-primary-300'}`}
-            >
+        {/* Isian dinamis tipe angka */}
+        {kriteriaAngka.map((k) => {
+          const key = fieldKeyKriteria(k.kode)
+          return (
+            <div key={k.kode}>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {k.kode} {k.nama}{' '}
+                <span className="font-normal text-slate-400">
+                  ({k.satuan}, {k.jenis === 'cost' ? 'Cost > 0' : 'Benefit ≥ 0'})
+                </span>
+              </label>
               <input
-                type="radio"
-                name="keamanan"
-                value={sk.tingkat}
-                checked={form.b6 === String(sk.tingkat)}
-                onChange={ubah('b6')}
-                className="sr-only"
+                type="text"
+                inputMode="decimal"
+                placeholder={k.jenis === 'cost' ? 'Contoh: 1200000' : 'Contoh: 36 atau 7,5'}
+                value={form.nilai[key] ?? ''}
+                onChange={ubahNilai(key)}
+                className={`w-full px-3 py-2.5 rounded-xl border text-sm
+                  bg-white dark:bg-[#0F172A] text-slate-800 dark:text-slate-100
+                  focus:outline-none focus:ring-2 focus:ring-primary-500 transition-colors
+                  ${err[key] ? 'border-red-400 dark:border-red-500' : 'border-slate-200 dark:border-slate-700'}`}
               />
-              <div className="text-xl mb-1">{'★'.repeat(sk.tingkat)}{'☆'.repeat(5 - sk.tingkat)}</div>
-              <div className="font-bold text-xs text-slate-700 dark:text-slate-300">{sk.tingkat}</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">{sk.label}</div>
-              <div className="text-xs text-slate-400 mt-1 leading-tight">
-                {sk.sarana.join(', ')}
-              </div>
-            </label>
-          ))}
-        </div>
-        {err.b6 && <p className="text-xs text-red-500 mt-1">{err.b6}</p>}
+              {err[key] && <p className="text-xs text-red-500 mt-1">{err[key]}</p>}
+            </div>
+          )
+        })}
       </div>
+
+      {/* Isian dinamis tipe skala 1-5 */}
+      {kriteriaSkala.map((k) => {
+        const key = fieldKeyKriteria(k.kode)
+        const opsiSkala = k.kode === 'B6'
+          ? SKALA_KEAMANAN.map((sk) => ({
+              tingkat: sk.tingkat,
+              label: sk.label,
+              deskripsi: sk.sarana.join(', '),
+            }))
+          : (k.skalaLabel || [1, 2, 3, 4, 5].map((t) => ({ tingkat: t, label: `Tingkat ${t}`, deskripsi: '' })))
+
+        return (
+          <div key={k.kode} className="mb-5">
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">
+              {k.kode} {k.nama} (Skala 1–5)
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {opsiSkala.map((sk) => (
+                <label
+                  key={sk.tingkat}
+                  className={`cursor-pointer rounded-xl border-2 p-3 text-center transition-all
+                    ${form.nilai[key] === String(sk.tingkat)
+                      ? 'border-primary-600 bg-primary-50 dark:bg-primary-900/40'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-primary-300'}`}
+                >
+                  <input
+                    type="radio"
+                    name={`skala-${key}`}
+                    value={sk.tingkat}
+                    checked={form.nilai[key] === String(sk.tingkat)}
+                    onChange={ubahNilai(key)}
+                    className="sr-only"
+                  />
+                  <div className="text-base sm:text-lg mb-1">{'★'.repeat(sk.tingkat)}{'☆'.repeat(5 - sk.tingkat)}</div>
+                  <div className="font-bold text-xs text-slate-700 dark:text-slate-300">{sk.tingkat}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{sk.label}</div>
+                  {sk.deskripsi && (
+                    <div className="text-[11px] text-slate-400 mt-1 leading-tight">
+                      {sk.deskripsi}
+                    </div>
+                  )}
+                </label>
+              ))}
+            </div>
+            {err[key] && <p className="text-xs text-red-500 mt-1">{err[key]}</p>}
+          </div>
+        )
+      })}
 
       {/* Upload foto */}
       <div className="grid sm:grid-cols-2 gap-4 mb-5">
         {[{ field: 'foto1', label: 'Foto Eksterior' }, { field: 'foto2', label: 'Foto Interior' }].map(({ field, label }) => (
           <div key={field}>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">{label} (opsional)</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-2">
+              {label} (opsional)
+            </label>
             <div className="rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 p-3 text-center hover:border-primary-400 transition-colors">
               {form[field]
                 ? <div className="relative">
@@ -246,6 +259,7 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
                       type="button"
                       onClick={() => setForm((p) => ({ ...p, [field]: '' }))}
                       className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-0.5"
+                      aria-label={`Hapus ${label}`}
                     >
                       <X size={12} />
                     </button>
@@ -253,8 +267,7 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
                 : <label className="cursor-pointer flex flex-col items-center gap-2 py-2">
                     <Upload size={24} className="text-slate-400" />
                     <span className="text-xs text-slate-500">Klik untuk unggah foto</span>
-                    <input type="file" accept="image/*" className="sr-only"
-                      onChange={(e) => handleUpload(e, field)} />
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => handleUpload(e, field)} />
                   </label>
               }
             </div>
@@ -263,15 +276,20 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
       </div>
       {uploadErr && <p className="text-xs text-red-500 mb-3">{uploadErr}</p>}
 
-      {/* Tombol */}
       <div className="flex gap-3">
-        <button onClick={handleSimpan}
-          className="flex-1 bg-primary-700 hover:bg-primary-600 text-white font-semibold py-2.5 rounded-xl transition-colors text-sm">
+        <button
+          type="button"
+          onClick={handleSimpan}
+          className="flex-1 bg-primary-700 hover:bg-primary-600 text-white font-semibold py-2.5 rounded-full transition-colors text-sm"
+        >
           {rumahEdit ? 'Simpan Perubahan' : 'Tambah Hunian'}
         </button>
-        <button onClick={onBatal}
-          className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700
-            text-slate-600 dark:text-slate-400 font-semibold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        <button
+          type="button"
+          onClick={onBatal}
+          className="px-5 py-2.5 rounded-full border border-slate-200 dark:border-slate-700
+            text-slate-600 dark:text-slate-400 font-semibold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        >
           Batal
         </button>
       </div>
@@ -281,12 +299,13 @@ function FormRumah({ rumahEdit, onSimpan, onBatal }) {
 
 // ─── Halaman Utama ─────────────────────────────────────────────────────────────
 export default function KelolaData() {
-  const { alternatif, hasil, simpan, muat } = useData()
+  const { alternatif, kriteria, hasil, dataKosong, simpan, muat } = useData()
   const [modeTambah, setModeTambah] = useState(false)
-  const [rumahEdit, setRumahEdit] = useState(null)  // null = tambah baru
+  const [rumahEdit, setRumahEdit] = useState(null)
   const [konfirmHapus, setKonfirmHapus] = useState(null)
-  const [pesan, setPesan] = useState(null)  // { tipe: 'sukses'|'error', teks }
+  const [pesan, setPesan] = useState(null)
   const isContoh = adalahDataContoh(alternatif)
+  const bolehHapus = bolehHapusAlternatif(alternatif)
 
   const tampilPesan = useCallback((tipe, teks) => {
     setPesan({ tipe, teks })
@@ -296,12 +315,10 @@ export default function KelolaData() {
   const handleSimpan = useCallback((data) => {
     let baru
     if (rumahEdit) {
-      // Mode ubah
-      baru = alternatif.map((a) => a.kode === rumahEdit.kode ? { ...rumahEdit, ...data } : a)
+      baru = alternatif.map((a) => (a.kode === rumahEdit.kode ? { ...rumahEdit, ...data } : a))
     } else {
-      // Mode tambah
       const kode = buatKodeBaru(alternatif)
-      baru = [...alternatif, { kode, ...data }]
+      baru = [...alternatif, { kode, ...data, buatanPengguna: true }]
     }
 
     const { sukses, pesan: pesanStorage } = simpan(baru)
@@ -315,6 +332,7 @@ export default function KelolaData() {
   }, [alternatif, rumahEdit, simpan, tampilPesan])
 
   const handleHapus = useCallback((kode) => {
+    if (!bolehHapusAlternatif(alternatif)) return
     const baru = alternatif.filter((a) => a.kode !== kode)
     const { sukses, pesan: pesanStorage } = simpan(baru)
     if (sukses) {
@@ -327,11 +345,10 @@ export default function KelolaData() {
 
   const handleReset = useCallback(() => {
     if (!window.confirm('Kembalikan ke data contoh? Data yang diubah akan hilang.')) return
-    const dataContoh = resetAlternatif()
-    simpan(dataContoh)
+    resetAlternatif()
     muat()
     tampilPesan('sukses', 'Data contoh berhasil dikembalikan.')
-  }, [simpan, muat, tampilPesan])
+  }, [muat, tampilPesan])
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -339,23 +356,32 @@ export default function KelolaData() {
         <div>
           <h1 className="text-3xl font-extrabold text-slate-800 dark:text-slate-100">Kelola Data</h1>
           <p className="text-slate-500 dark:text-slate-400 mt-1">
-            {alternatif.length} hunian &bull;{' '}
+            {alternatif.length} hunian (minimal 4 rumah) &bull;{' '}
             {isContoh && <span className="text-amber-600 dark:text-amber-400">Data contoh, bukan hasil survei</span>}
           </p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={handleReset}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700
-              text-slate-600 dark:text-slate-400 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700
+              text-slate-600 dark:text-slate-400 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
             <RotateCcw size={15} /> Kembalikan data contoh
           </button>
-          <button onClick={() => { setModeTambah(true); setRumahEdit(null) }}
+          <button
+            type="button"
+            onClick={() => { setModeTambah(true); setRumahEdit(null) }}
             className="flex items-center gap-2 bg-primary-700 hover:bg-primary-600 text-white
-              px-4 py-2 rounded-xl text-sm font-semibold transition-colors">
+              px-5 py-2 rounded-full text-sm font-semibold transition-colors"
+          >
             <Plus size={16} /> Tambah Hunian
           </button>
         </div>
       </div>
+
+      {/* Banner data kosong jika ada kriteria baru yang belum diisi */}
+      <BannerDataKosong dataKosong={dataKosong} tampilkanTombol={false} />
 
       {/* Toast pesan */}
       <AnimatePresence>
@@ -364,11 +390,11 @@ export default function KelolaData() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className={`flex items-center gap-3 mb-4 px-5 py-3 rounded-xl text-sm font-medium
-              ${pesan.tipe === 'sukses'
+            className={`flex items-center gap-3 mb-4 px-5 py-3 rounded-xl text-sm font-medium ${
+              pesan.tipe === 'sukses'
                 ? 'bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-700'
                 : 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-700'
-              }`}
+            }`}
           >
             {pesan.tipe === 'sukses' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
             {pesan.teks}
@@ -386,6 +412,7 @@ export default function KelolaData() {
             className="mb-6"
           >
             <FormRumah
+              kriteria={kriteria}
               rumahEdit={rumahEdit}
               onSimpan={handleSimpan}
               onBatal={() => { setModeTambah(false); setRumahEdit(null) }}
@@ -394,33 +421,29 @@ export default function KelolaData() {
         )}
       </AnimatePresence>
 
-      {/* Pesan < 2 alternatif */}
-      {alternatif.length < 2 && (
-        <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700
-          rounded-2xl p-5 mb-5 flex items-center gap-3 text-sm text-amber-700 dark:text-amber-400">
-          <AlertCircle size={20} className="shrink-0" />
-          Peringkat memerlukan minimal 2 alternatif. Tambahkan hunian di atas.
-        </div>
+      {!bolehHapus && (
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+          Tombol hapus dinonaktifkan karena minimal 4 alternatif rumah harus dipertahankan.
+        </p>
       )}
 
       {/* Daftar rumah */}
       <div className="space-y-3">
         {alternatif.map((a, idx) => {
           const det = hasil?.detail?.find((d) => d.kode === a.kode)
+          const kosongRumah = dataKosong.find((d) => d.kode === a.kode)
           return (
             <motion.div
               key={a.kode}
               layout
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ delay: idx * 0.04 }}
+              transition={{ delay: idx * 0.03 }}
               className="bg-white dark:bg-[#1E293B] rounded-2xl shadow-card border border-slate-100 dark:border-slate-700 p-4"
             >
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0">
-                  <RumahGambar src={a.foto1} kode={a.kode} namaRumah={a.nama}
-                    className="w-full h-full object-cover" alt="" />
+                  <RumahGambar src={a.foto1} kode={a.kode} namaRumah={a.nama} className="w-full h-full object-cover" alt="" />
                 </div>
 
                 <div className="flex-1 min-w-0">
@@ -432,11 +455,21 @@ export default function KelolaData() {
                         #{det.peringkat}
                       </span>
                     )}
+                    {kosongRumah && (
+                      <span className="text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-full font-semibold">
+                        Perlu lengkapi {kosongRumah.kriteriaKosong.map((k) => k.kode).join(', ')}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap gap-3">
-                    <span>{formatRupiah(a.b1)}/bln</span>
-                    <span>{formatM2(a.b2)} bgn</span>
-                    <span>{formatKm(a.b3)} jarak</span>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                    {kriteria.map((k) => {
+                      const val = getNilaiAlternatif(a, k.kode)
+                      return (
+                        <span key={k.kode}>
+                          <strong>{k.kode}:</strong> {val !== undefined ? formatNilaiKriteria(k, val) : 'Kosong'}
+                        </span>
+                      )
+                    })}
                   </div>
                   {det && (
                     <div className="flex items-center gap-2 mt-1">
@@ -448,9 +481,9 @@ export default function KelolaData() {
                   )}
                 </div>
 
-                {/* Tombol aksi */}
                 <div className="flex gap-2 shrink-0">
                   <button
+                    type="button"
                     onClick={() => { setRumahEdit(a); setModeTambah(false) }}
                     aria-label={`Ubah ${a.nama}`}
                     className="p-2 rounded-xl border border-slate-200 dark:border-slate-700
@@ -460,10 +493,13 @@ export default function KelolaData() {
                     <Pencil size={16} />
                   </button>
                   <button
+                    type="button"
+                    disabled={!bolehHapus}
                     onClick={() => setKonfirmHapus(a.kode)}
                     aria-label={`Hapus ${a.nama}`}
+                    title={bolehHapus ? 'Hapus rumah' : 'Minimal 4 rumah harus dipertahankan'}
                     className="p-2 rounded-xl border border-slate-200 dark:border-slate-700
-                      text-slate-500 hover:text-red-600 hover:border-red-400 transition-colors"
+                      text-slate-500 hover:text-red-600 hover:border-red-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -504,15 +540,17 @@ export default function KelolaData() {
               </p>
               <div className="flex gap-3">
                 <button
+                  type="button"
                   onClick={() => handleHapus(konfirmHapus)}
-                  className="flex-1 bg-red-600 hover:bg-red-500 text-white font-semibold py-2.5 rounded-xl transition-colors text-sm"
+                  className="flex-1 bg-red-600 hover:bg-red-500 text-white font-semibold py-2.5 rounded-full transition-colors text-sm"
                 >
                   Ya, Hapus
                 </button>
                 <button
+                  type="button"
                   onClick={() => setKonfirmHapus(null)}
                   className="flex-1 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400
-                    font-semibold py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-sm"
+                    font-semibold py-2.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-sm"
                 >
                   Batal
                 </button>

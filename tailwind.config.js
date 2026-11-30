@@ -1,6 +1,5 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  // Aktifkan dark mode berdasarkan class 'dark' di <html>
   darkMode: 'class',
   content: [
     './index.html',
@@ -9,7 +8,6 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Warna utama teal (tombol, link aktif, aksen)
         primary: {
           50:  '#F0FDFA',
           100: '#CCFBF1',
@@ -22,16 +20,23 @@ export default {
           800: '#115E59',
           900: '#134E4A',
         },
-        // Aksen amber (bintang dan juara)
         amber: {
           400: '#FBBF24',
           500: '#F59E0B',
           600: '#D97706',
         },
+        canvas: {
+          light: '#F5F5F3',
+          dark: '#121414',
+        },
+        ink: {
+          light: '#161616',
+          dark: '#F5F5F3',
+        },
       },
       fontFamily: {
-        // Font utama Plus Jakarta Sans
         sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        serif: ['"Instrument Serif"', 'Georgia', 'serif'],
       },
       borderRadius: {
         '2xl': '16px',

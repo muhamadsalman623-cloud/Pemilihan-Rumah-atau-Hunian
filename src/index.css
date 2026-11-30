@@ -6,17 +6,17 @@
    Variabel warna & transisi
    ============================ */
 :root {
-  --bg: #F8FAFC;
+  --bg: #F5F5F3;
   --card: #FFFFFF;
-  --text: #0F172A;
+  --text: #161616;
   --primary: #0F766E;
   --amber: #F59E0B;
 }
 
 .dark {
-  --bg: #0F172A;
-  --card: #1E293B;
-  --text: #F1F5F9;
+  --bg: #121414;
+  --card: #1C2020;
+  --text: #F5F5F3;
   --primary: #2DD4BF;
   --amber: #FBBF24;
 }
@@ -69,35 +69,61 @@ body {
    - Ukuran A4, latar terang
    ============================ */
 @media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   nav,
   .no-print,
   button:not(.print-show),
+  video,
   footer {
     display: none !important;
   }
 
-  html, body {
+  html, body, .dark {
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 11pt;
+    font-size: 10.5pt;
   }
 
   .print-container {
     max-width: 100% !important;
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 
   table {
-    page-break-inside: avoid;
-    width: 100%;
+    width: 100% !important;
     border-collapse: collapse;
+    table-layout: auto;
+    page-break-inside: auto;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   th, td {
     border: 1px solid #cbd5e1;
     padding: 4pt 6pt;
-    font-size: 9pt;
+    font-size: 8.5pt;
+    word-break: break-word;
+    color: #000000 !important;
   }
 
   .print-break-before {
@@ -121,4 +147,26 @@ body {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+
+  /* Bingkai perangko bergerigi putih */
+  .stamp-frame {
+    padding: 10px;
+    background:
+      radial-gradient(circle at 8px 0, transparent 4px, #ffffff 4.5px) top / 16px 8px repeat-x,
+      radial-gradient(circle at 8px 100%, transparent 4px, #ffffff 4.5px) bottom / 16px 8px repeat-x,
+      radial-gradient(circle at 0 8px, transparent 4px, #ffffff 4.5px) left / 8px 16px repeat-y,
+      radial-gradient(circle at 100% 8px, transparent 4px, #ffffff 4.5px) right / 8px 16px repeat-y,
+      linear-gradient(#ffffff, #ffffff) center / calc(100% - 14px) calc(100% - 14px) no-repeat;
+    filter: drop-shadow(0 10px 22px rgba(22, 22, 22, 0.14));
+  }
+
+  .stamp-pastel-bg {
+    background-size: 200% 200%;
+    animation: pastel-shift 12s ease-in-out infinite;
+  }
+}
+
+@keyframes pastel-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
 }

@@ -1,27 +1,51 @@
 // src/pages/Perhitungan.jsx
-// Stepper 4 langkah: Data → Normalisasi → Kalikan Bobot → Peringkat
+// Stepper perhitungan dinamis sesuai metode terpilih (SAW 4 langkah, WP 5 langkah, TOPSIS 7 langkah)
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
-import { ChevronLeft, ChevronRight, Play, Pause, Eye, Info } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Play, Pause, Info, AlertTriangle } from 'lucide-react'
 import { useData } from '../App.jsx'
-import { KRITERIA } from '../data/kriteria.js'
-import { hitungMatriksKeputusan, normalisasi, hitungNilaiAkhir, hitungPeringkat, getMinMax } from '../lib/saw.js'
+import { getNilaiAlternatif } from '../data/kriteria.js'
+import { getMinMax } from '../lib/saw.js'
 import { kalimatKeamanan } from '../lib/keamanan.js'
-import { formatRupiah, formatM2, formatKm, formatDesimal, formatDesimal2, formatPersen, formatNilaiKriteria } from '../lib/format.js'
+import { getInfoMetode } from '../lib/spk.js'
+import { formatDesimal, formatDesimal2, formatPersen, formatNilaiKriteria } from '../lib/format.js'
 import RumahGambar from '../components/RumahGambar.jsx'
 import StarRating from '../components/StarRating.jsx'
+import PilihMetode from '../components/PilihMetode.jsx'
+import BannerDataKosong from '../components/BannerDataKosong.jsx'
 
-// ─── Langkah 1: Tabel Data Rumah ──────────────────────────────────────────────
-function Langkah1({ alternatif }) {
+function KotakArtinya({ children }) {
+  return (
+    <div className="bg-primary-50 dark:bg-primary-900/30 border border-primary-100 dark:border-primary-800 rounded-xl p-4 mt-3 flex gap-3 text-sm text-primary-900 dark:text-primary-200">
+      <Info size={18} className="text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" />
+      <div>
+        <span className="font-bold block mb-0.5">Artinya apa?</span>
+        <span className="leading-relaxed">{children}</span>
+      </div>
+    </div>
+  )
+}
+
+function KalimatContoh({ children }) {
+  return (
+    <div className="mt-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-4 text-sm text-amber-900 dark:text-amber-200">
+      <strong className="block mb-1">Contoh dari data:</strong>
+      {children}
+    </div>
+  )
+}
+
+// ─── Tabel Matriks Data X (Langkah 1 untuk semua metode) ───────────────────────
+function LangkahData({ alternatif, kriteria }) {
+  const adaB6 = kriteria.some((k) => k.kode === 'B6')
   return (
     <div>
       <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
-        Langkah 1: Data Rumah
+        Langkah 1: Data Rumah (Matriks Keputusan X)
       </h2>
       <KotakArtinya>
-        Kita kumpulkan semua nilai dari tiap hunian. Ini disebut <strong>Matriks Keputusan (X)</strong>.
-        Nilai asli belum bisa dibandingkan langsung karena satuannya berbeda (Rp, m², km, skala).
+        Kita kumpulkan semua nilai dari tiap hunian untuk {kriteria.length} kriteria. Nilai asli belum bisa dibandingkan langsung karena satuannya berbeda.
       </KotakArtinya>
 
       <div className="table-scroll mt-5">
@@ -29,7 +53,7 @@ function Langkah1({ alternatif }) {
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800">
               <th className="text-left p-3 font-semibold text-slate-600 dark:text-slate-400 rounded-tl-xl">Hunian</th>
-              {KRITERIA.map((k) => (
+              {kriteria.map((k) => (
                 <th key={k.kode} className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400 min-w-28">
                   {k.kode}<br />
                   <span className="text-xs font-normal">{k.nama}</span>
@@ -38,13 +62,12 @@ function Langkah1({ alternatif }) {
             </tr>
           </thead>
           <tbody>
-            {alternatif.map((a, i) => (
+            {alternatif.map((a) => (
               <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                 <td className="p-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
-                      <RumahGambar src={a.foto1} kode={a.kode} namaRumah={a.nama}
-                        className="w-full h-full object-cover" alt="" />
+                      <RumahGambar src={a.foto1} kode={a.kode} namaRumah={a.nama} className="w-full h-full object-cover" alt="" />
                     </div>
                     <div>
                       <span className="text-xs font-bold text-primary-700 dark:text-primary-400">{a.kode}</span>
@@ -52,9 +75,9 @@ function Langkah1({ alternatif }) {
                     </div>
                   </div>
                 </td>
-                {[a.b1, a.b2, a.b3, a.b4, a.b5, a.b6].map((v, j) => (
-                  <td key={j} className="p-3 text-center font-mono text-xs text-slate-700 dark:text-slate-300">
-                    {formatNilaiKriteria(KRITERIA[j].kode, v)}
+                {kriteria.map((k) => (
+                  <td key={k.kode} className="p-3 text-center font-mono text-xs text-slate-700 dark:text-slate-300">
+                    {formatNilaiKriteria(k, getNilaiAlternatif(a, k.kode))}
                   </td>
                 ))}
               </tr>
@@ -63,483 +86,661 @@ function Langkah1({ alternatif }) {
         </table>
       </div>
 
-      {/* Kalimat keamanan */}
-      <div className="mt-6 space-y-2">
-        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">
-          Penjelasan nilai keamanan:
-        </p>
-        {alternatif.map((a) => (
-          <div key={a.kode} className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2">
-            <span className="font-bold text-primary-700 dark:text-primary-400 shrink-0">{a.kode}:</span>
-            <span>{kalimatKeamanan(a.nama, a.b6)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ─── Langkah 2: Normalisasi ────────────────────────────────────────────────────
-function Langkah2({ alternatif }) {
-  const X = hitungMatriksKeputusan(alternatif)
-  const R = normalisasi(X)
-  const minMax = getMinMax(X)
-
-  const [selAktif, setSelAktif] = useState(null)  // { i, j } untuk modal penjelasan
-
-  return (
-    <div>
-      <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
-        Langkah 2: Normalisasi
-      </h2>
-      <KotakArtinya>
-        Normalisasi mengubah semua nilai ke skala 0–1 agar bisa dibandingkan.
-        Klik sel mana saja untuk melihat asal angkanya.
-      </KotakArtinya>
-
-      {/* Nilai min/max per kriteria */}
-      <div className="flex flex-wrap gap-2 mb-4 mt-4">
-        {KRITERIA.map((k, j) => (
-          <div key={k.kode} className="bg-white dark:bg-[#1E293B] rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 text-xs">
-            <span className="font-bold text-primary-700 dark:text-primary-400">{k.kode}</span>
-            {k.jenis === 'cost'
-              ? <span className="ml-2 text-slate-500">Min = <strong className="text-red-500">{formatNilaiKriteria(k.kode, minMax[j].min)}</strong></span>
-              : <span className="ml-2 text-slate-500">Maks = <strong className="text-green-600">{formatNilaiKriteria(k.kode, minMax[j].max)}</strong></span>
-            }
-          </div>
-        ))}
-      </div>
-
-      <div className="table-scroll">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800">
-              <th className="text-left p-3 font-semibold text-slate-600 dark:text-slate-400">Hunian</th>
-              {KRITERIA.map((k) => (
-                <th key={k.kode} className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400 min-w-24">
-                  r({k.kode})<br/>
-                  <span className={`text-xs font-normal ${k.jenis === 'benefit' ? 'text-green-600' : 'text-red-500'}`}>
-                    {k.jenis === 'benefit' ? 'Benefit' : 'Cost'}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {alternatif.map((a, i) => (
-              <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
-                <td className="p-3 font-semibold text-slate-700 dark:text-slate-300">
-                  <span className="text-xs text-primary-700 dark:text-primary-400">{a.kode}</span> {a.nama}
-                </td>
-                {R[i].map((r, j) => {
-                  // Sorot sel dengan nilai r = 1 (terbaik)
-                  const terbaik = Math.abs(r - 1.0) < 1e-6
-                  return (
-                    <td
-                      key={j}
-                      className={`p-3 text-center font-mono text-xs cursor-pointer rounded-lg transition-colors
-                        ${terbaik ? 'bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-bold' : 'text-slate-700 dark:text-slate-300'}
-                        hover:bg-primary-50 dark:hover:bg-primary-900/30`}
-                      onClick={() => setSelAktif({ i, j, a, r, k: KRITERIA[j], mm: minMax[j], x: X[i][j] })}
-                      title="Klik untuk melihat penjelasan"
-                    >
-                      {formatDesimal(r, 4)}
-                      {terbaik && <span className="ml-1">★</span>}
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Modal penjelasan sel */}
-      <AnimatePresence>
-        {selAktif && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-            onClick={() => setSelAktif(null)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-[#1E293B] rounded-2xl p-6 max-w-sm w-full shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className="font-bold text-slate-800 dark:text-slate-100 mb-3">
-                Asal angka r({selAktif.k.kode}) untuk {selAktif.a.nama}
-              </h3>
-              {selAktif.k.jenis === 'cost' ? (
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Biaya/jarak terkecil adalah <strong>{formatNilaiKriteria(selAktif.k.kode, selAktif.mm.min)}</strong>.
-                  Nilai {selAktif.a.nama} adalah <strong>{formatNilaiKriteria(selAktif.k.kode, selAktif.x)}</strong>.
-                  Maka: <strong className="text-primary-700 dark:text-primary-400">
-                    {formatNilaiKriteria(selAktif.k.kode, selAktif.mm.min)} ÷ {formatNilaiKriteria(selAktif.k.kode, selAktif.x)} = {formatDesimal(selAktif.r, 4)}
-                  </strong>
-                </p>
-              ) : (
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Nilai terbesar adalah <strong>{formatNilaiKriteria(selAktif.k.kode, selAktif.mm.max)}</strong>.
-                  Nilai {selAktif.a.nama} adalah <strong>{formatNilaiKriteria(selAktif.k.kode, selAktif.x)}</strong>.
-                  Maka: <strong className="text-primary-700 dark:text-primary-400">
-                    {formatNilaiKriteria(selAktif.k.kode, selAktif.x)} ÷ {formatNilaiKriteria(selAktif.k.kode, selAktif.mm.max)} = {formatDesimal(selAktif.r, 4)}
-                  </strong>
-                </p>
-              )}
-              <button onClick={() => setSelAktif(null)}
-                className="mt-4 w-full bg-primary-700 text-white py-2 rounded-xl font-semibold hover:bg-primary-600 transition-colors">
-                Tutup
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  )
-}
-
-// ─── Langkah 3: Kalikan Bobot ─────────────────────────────────────────────────
-function Langkah3({ alternatif }) {
-  const [pilihanRumah, setPilihanRumah] = useState(alternatif[0]?.kode || '')
-
-  const X = hitungMatriksKeputusan(alternatif)
-  const R = normalisasi(X)
-  const V = hitungNilaiAkhir(R)
-
-  const idx = alternatif.findIndex((a) => a.kode === pilihanRumah)
-  const rumah = alternatif[idx] || alternatif[0]
-  const rBaris = R[idx >= 0 ? idx : 0]
-  const vRumah = V[idx >= 0 ? idx : 0]
-
-  const komponen = KRITERIA.map((k, j) => ({
-    ...k,
-    r: rBaris[j],
-    kontribusi: k.bobot * rBaris[j],
-  }))
-
-  return (
-    <div>
-      <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
-        Langkah 3: Kalikan Bobot, Lalu Jumlahkan
-      </h2>
-      <KotakArtinya>
-        Setiap nilai r dikalikan bobot kriterianya. Hasil kali semua kriteria dijumlahkan
-        menjadi skor akhir V. Skor V yang lebih tinggi = hunian lebih baik secara keseluruhan.
-      </KotakArtinya>
-
-      {/* Pilihan rumah */}
-      <div className="mt-4 mb-5">
-        <label className="text-sm font-medium text-slate-600 dark:text-slate-400 mr-3">
-          Pilih hunian yang ingin dijelaskan:
-        </label>
-        <select
-          value={pilihanRumah}
-          onChange={(e) => setPilihanRumah(e.target.value)}
-          className="text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1E293B]
-            text-slate-800 dark:text-slate-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
-        >
+      {adaB6 && (
+        <div className="mt-6 space-y-2">
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">
+            Penjelasan nilai keamanan (B6):
+          </p>
           {alternatif.map((a) => (
-            <option key={a.kode} value={a.kode}>{a.kode} — {a.nama}</option>
+            <div key={a.kode} className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-2">
+              <span className="font-bold text-primary-700 dark:text-primary-400 shrink-0">{a.kode}:</span>
+              <span>{kalimatKeamanan(a.nama, getNilaiAlternatif(a, 'B6'))}</span>
+            </div>
           ))}
-        </select>
-      </div>
-
-      <div className="table-scroll">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800">
-              <th className="text-left p-3 font-semibold text-slate-600 dark:text-slate-400">Kriteria</th>
-              <th className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">Bobot (w)</th>
-              <th className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">r</th>
-              <th className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">w × r</th>
-            </tr>
-          </thead>
-          <tbody>
-            {komponen.map((k) => (
-              <tr key={k.kode} className="border-b border-slate-100 dark:border-slate-700">
-                <td className="p-3 font-medium text-slate-700 dark:text-slate-300">
-                  <span className="text-xs bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-400 px-1.5 py-0.5 rounded mr-2">
-                    {k.kode}
-                  </span>
-                  {k.nama}
-                </td>
-                <td className="p-3 text-center font-mono text-slate-600 dark:text-slate-400">
-                  {formatPersen(k.bobot)}
-                </td>
-                <td className="p-3 text-center font-mono text-primary-700 dark:text-primary-400">
-                  {formatDesimal(k.r, 4)}
-                </td>
-                <td className="p-3 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {formatDesimal(k.kontribusi, 4)}
-                </td>
-              </tr>
-            ))}
-            {/* Total */}
-            <tr className="bg-primary-50 dark:bg-primary-900/30 font-bold border-t-2 border-primary-200 dark:border-primary-700">
-              <td colSpan={3} className="p-3 text-right text-slate-700 dark:text-slate-300">
-                V({rumah?.kode}) =
-              </td>
-              <td className="p-3 text-center text-primary-700 dark:text-primary-400 font-mono text-base">
-                {formatDesimal(vRumah, 4)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      {/* Contoh kalimat */}
-      <div className="mt-5 p-4 bg-slate-50 dark:bg-slate-800 rounded-xl text-sm text-slate-600 dark:text-slate-400">
-        <strong>Contoh {rumah?.kode}:</strong>{' '}
-        {komponen.map((k, i) => `${formatDesimal(k.kontribusi, 4)}`).join(' + ')} = {formatDesimal(vRumah, 4)}
-      </div>
-    </div>
-  )
-}
-
-// ─── Langkah 4: Peringkat ─────────────────────────────────────────────────────
-function Langkah4({ alternatif }) {
-  const X = hitungMatriksKeputusan(alternatif)
-  const R = normalisasi(X)
-  const V = hitungNilaiAkhir(R)
-  const rank = hitungPeringkat(V)
-
-  const urut = alternatif
-    .map((a, i) => ({ ...a, v: V[i], rank: rank[i], bintang: V[i] * 5 }))
-    .sort((a, b) => a.rank - b.rank)
-
-  return (
-    <div>
-      <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
-        Langkah 4: Peringkat
-      </h2>
-      <KotakArtinya>
-        Hunian diurutkan dari skor V tertinggi ke terendah. Skor V tertinggi berarti
-        hunian paling sesuai dengan semua kriteria secara keseluruhan.
-      </KotakArtinya>
-
-      <div className="mt-6 space-y-3">
-        {urut.map((a, idx) => (
-          <motion.div
-            key={a.kode}
-            layout
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: idx * 0.08, duration: 0.4 }}
-            className="flex items-center gap-4 bg-white dark:bg-[#1E293B] rounded-2xl p-4
-              shadow-card border border-slate-100 dark:border-slate-700"
-          >
-            {/* Nomor peringkat */}
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-lg shrink-0
-              ${a.rank === 1 ? 'bg-amber-500 text-white' : a.rank === 2 ? 'bg-slate-400 text-white' : a.rank === 3 ? 'bg-amber-700 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400'}`}>
-              {a.rank}
-            </div>
-
-            {/* Foto kecil */}
-            <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0">
-              <RumahGambar src={a.foto1} kode={a.kode} namaRumah={a.nama}
-                className="w-full h-full object-cover" alt="" />
-            </div>
-
-            {/* Info */}
-            <div className="flex-1 min-w-0">
-              <div className="font-bold text-slate-800 dark:text-slate-100 text-sm truncate">{a.nama}</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">{a.kode}</div>
-            </div>
-
-            {/* Skor */}
-            <div className="text-right shrink-0">
-              <div className="font-mono font-bold text-primary-700 dark:text-primary-400 text-sm">
-                V = {formatDesimal(a.v, 4)}
-              </div>
-              <StarRating nilai={a.bintang} ukuran="sm" label={`Rating ${formatDesimal2(a.bintang)}`} />
-            </div>
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ─── Kotak Artinya Apa ────────────────────────────────────────────────────────
-function KotakArtinya({ children }) {
-  const [buka, setBuka] = useState(true)
-
-  return (
-    <div className="bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-xl p-4 mt-3">
-      <button
-        className="flex items-center gap-2 text-blue-700 dark:text-blue-400 font-semibold text-sm w-full text-left"
-        onClick={() => setBuka((v) => !v)}
-      >
-        <Info size={16} /> Artinya apa?
-        <span className="ml-auto text-xs">{buka ? '▲' : '▼'}</span>
-      </button>
-      {buka && (
-        <p className="mt-2 text-sm text-blue-700 dark:text-blue-300 leading-relaxed">{children}</p>
+        </div>
       )}
     </div>
   )
 }
 
-// ─── Halaman Utama ─────────────────────────────────────────────────────────────
-const JUDUL_LANGKAH = ['Data Rumah', 'Normalisasi', 'Kalikan Bobot', 'Peringkat']
-
-export default function Perhitungan() {
-  const { alternatif } = useData()
-  const [langkah, setLangkah] = useState(0)
-  const [putar, setPutar] = useState(false)
-  const [lihatSemua, setLihatSemua] = useState(false)
-  const timerRef = useRef(null)
-
-  // Putar otomatis
-  useEffect(() => {
-    if (putar) {
-      timerRef.current = setInterval(() => {
-        setLangkah((prev) => {
-          if (prev >= 3) { setPutar(false); return prev }
-          return prev + 1
-        })
-      }, 4000)
-    }
-    return () => clearInterval(timerRef.current)
-  }, [putar])
-
-  if (alternatif.length < 2) {
-    return (
-      <div className="max-w-2xl mx-auto px-4 py-24 text-center">
-        <p className="text-slate-500 text-lg mb-4">
-          Perhitungan memerlukan minimal 2 alternatif hunian.
-        </p>
-      </div>
-    )
-  }
-
-  const ISI_LANGKAH = [
-    <Langkah1 key={0} alternatif={alternatif} />,
-    <Langkah2 key={1} alternatif={alternatif} />,
-    <Langkah3 key={2} alternatif={alternatif} />,
-    <Langkah4 key={3} alternatif={alternatif} />,
-  ]
-
+// ─── Langkah Peringkat (Langkah terakhir untuk semua metode) ──────────────────
+function LangkahPeringkat({ hasil, metode, nomorLangkah }) {
+  const juara = hasil.detailUrut[0]
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <h1 className="text-3xl font-extrabold text-slate-800 dark:text-slate-100 mb-2">
-        Perhitungan SAW
-      </h1>
-      <p className="text-slate-500 dark:text-slate-400 mb-8">
-        Ikuti langkah demi langkah bagaimana skor akhir V dihitung
-      </p>
+    <div>
+      <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+        Langkah {nomorLangkah}: Peringkat Akhir ({metode})
+      </h2>
+      <KotakArtinya>
+        Semua rumah diurutkan dari nilai <strong>V</strong> terbesar ke terkecil.
+        {hasil.ratingRelatifJuara
+          ? ' Pada metode WP, rating bintang dihitung relatif terhadap juara (V / V tertinggi × 5).'
+          : ' Rating bintang dihitung dari V × 5.'}
+      </KotakArtinya>
 
-      {/* Progress stepper */}
-      <div className="flex items-center gap-2 mb-8 overflow-x-auto pb-2">
-        {JUDUL_LANGKAH.map((j, idx) => (
-          <div key={idx} className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setLangkah(idx)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors
-                ${langkah === idx
-                  ? 'bg-primary-700 text-white'
-                  : idx < langkah
-                  ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-700 dark:text-primary-400'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                }`}
-            >
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold
-                ${langkah === idx ? 'bg-white/20' : ''}`}>
-                {idx + 1}
+      <div className="mt-5 space-y-3">
+        {hasil.detailUrut.map((d) => (
+          <div
+            key={d.kode}
+            className={`flex flex-wrap items-center gap-4 p-4 rounded-2xl border ${
+              d.peringkat === 1
+                ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700'
+                : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <span className={`w-9 h-9 rounded-full flex items-center justify-center font-extrabold text-sm shrink-0 ${
+              d.peringkat === 1 ? 'bg-amber-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            }`}>
+              #{d.peringkat}
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="font-bold text-slate-800 dark:text-slate-100 text-sm">
+                {d.kode} — {d.nama}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                V = {formatDesimal(d.v, 4)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <StarRating nilai={d.ratingBintang} ukuran="sm" />
+              <span className="text-sm font-bold text-amber-600 dark:text-amber-400">
+                {formatDesimal2(d.ratingBintang)}
               </span>
-              {j}
-            </button>
-            {idx < 3 && <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />}
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Konten langkah */}
-      <div className="bg-white dark:bg-[#1E293B] rounded-2xl shadow-card border border-slate-100 dark:border-slate-700 p-6 min-h-80 mb-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={langkah}
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.25 }}
-          >
-            {ISI_LANGKAH[langkah]}
-          </motion.div>
-        </AnimatePresence>
+      {juara && (
+        <KalimatContoh>
+          Dengan metode <strong>{metode}</strong>, <strong>{juara.kode} ({juara.nama})</strong> meraih peringkat #1 dengan nilai V = <strong>{formatDesimal(juara.v, 4)}</strong>.
+        </KalimatContoh>
+      )}
+    </div>
+  )
+}
+
+// ─── Konten Langkah Khusus Metode ─────────────────────────────────────────────
+function KontenSAW({ langkah, alternatif, kriteria, hasil }) {
+  if (langkah === 0) return <LangkahData alternatif={alternatif} kriteria={kriteria} />
+  if (langkah === 1) {
+    const minMax = getMinMax(hasil.X, kriteria)
+    const k0 = kriteria[0]
+    const x0 = hasil.X[0][0]
+    const r0 = hasil.R[0][0]
+    const ref0 = k0.jenis === 'cost' ? minMax[0].min : minMax[0].max
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 2: Normalisasi (Matriks R)
+        </h2>
+        <KotakArtinya>
+          Benefit memakai <strong>r = x / max</strong> (0 jika max = 0). Cost memakai <strong>r = min / x</strong>. Nilai tertinggi tiap kolom selalu 1,0000.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3 font-semibold text-slate-600 dark:text-slate-400">Hunian</th>
+                {kriteria.map((k) => (
+                  <th key={k.kode} className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">
+                    {k.kode} ({k.jenis === 'cost' ? 'Cost' : 'Benefit'})
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-primary-50/60 dark:bg-primary-900/20 text-xs">
+                <td className="p-2.5 font-semibold text-primary-700 dark:text-primary-400">Patokan (min/max)</td>
+                {minMax.map((m) => (
+                  <td key={m.kode} className="p-2.5 text-center font-mono text-primary-700 dark:text-primary-400">
+                    {m.jenis === 'cost' ? `min = ${m.min}` : `max = ${m.max}`}
+                  </td>
+                ))}
+              </tr>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs text-slate-700 dark:text-slate-300">{a.kode} {a.nama}</td>
+                  {hasil.R[i].map((r, j) => (
+                    <td key={j} className="p-3 text-center font-mono text-xs text-slate-700 dark:text-slate-300">
+                      {formatDesimal(r, 4)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          Untuk <strong>{alternatif[0].kode}</strong> pada <strong>{k0.kode} ({k0.nama})</strong> ({k0.jenis}):{' '}
+          {k0.jenis === 'cost' ? `${ref0} / ${x0}` : `${x0} / ${ref0}`} = <strong>{formatDesimal(r0, 4)}</strong>.
+        </KalimatContoh>
       </div>
-
-      {/* Kontrol navigasi */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button
-          onClick={() => setLangkah((p) => Math.max(0, p - 1))}
-          disabled={langkah === 0}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700
-            text-slate-600 dark:text-slate-400 font-semibold text-sm
-            hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 transition-colors"
-        >
-          <ChevronLeft size={16} /> Sebelumnya
-        </button>
-
-        <button
-          onClick={() => setPutar((v) => !v)}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors
-            ${putar ? 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-700'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'}`}
-        >
-          {putar ? <><Pause size={16} /> Berhenti</> : <><Play size={16} /> Putar Otomatis</>}
-        </button>
-
-        <button
-          onClick={() => setLihatSemua((v) => !v)}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700
-            text-slate-600 dark:text-slate-400 font-semibold text-sm
-            hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        >
-          <Eye size={16} /> Lihat semua tabel
-        </button>
-
-        <button
-          onClick={() => setLangkah((p) => Math.min(3, p + 1))}
-          disabled={langkah === 3}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-700 hover:bg-primary-600
-            text-white font-semibold text-sm disabled:opacity-30 transition-colors"
-        >
-          Selanjutnya <ChevronRight size={16} />
-        </button>
+    )
+  }
+  if (langkah === 2) {
+    const a0 = hasil.detail[0]
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 3: Nilai Berbobot (w × r) dan V
+        </h2>
+        <KotakArtinya>
+          Setiap nilai normalisasi <strong>r</strong> dikalikan bobot kriteria <strong>w</strong>, lalu dijumlahkan menjadi skor akhir <strong>V = Σ(w × r)</strong>.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3 font-semibold text-slate-600 dark:text-slate-400">Hunian</th>
+                {kriteria.map((k) => (
+                  <th key={k.kode} className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">
+                    {k.kode} ({formatPersen(k.bobot)})
+                  </th>
+                ))}
+                <th className="p-3 text-center font-bold text-primary-700 dark:text-primary-400">Total V</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hasil.detail.map((d) => (
+                <tr key={d.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs text-slate-700 dark:text-slate-300">{d.kode} {d.nama}</td>
+                  {d.komponenV.map((k) => (
+                    <td key={k.kode} className="p-3 text-center font-mono text-xs text-slate-700 dark:text-slate-300">
+                      {formatDesimal(k.kontribusi, 4)}
+                    </td>
+                  ))}
+                  <td className="p-3 text-center font-mono font-bold text-sm text-primary-700 dark:text-primary-400">
+                    {formatDesimal(d.v, 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          V({a0.kode}) = {a0.komponenV.map((k) => `${formatDesimal(k.bobot, 3)}×${formatDesimal(k.r, 4)}`).join(' + ')} = <strong>{formatDesimal(a0.v, 4)}</strong>.
+        </KalimatContoh>
       </div>
+    )
+  }
+  return <LangkahPeringkat hasil={hasil} metode="SAW" nomorLangkah={4} />
+}
 
-      {/* Lihat semua tabel */}
-      <AnimatePresence>
-        {lihatSemua && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="mt-8 overflow-hidden"
-          >
-            <div className="space-y-8 border-t border-slate-100 dark:border-slate-700 pt-8">
-              <div>
-                <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-3">Matriks Keputusan (X)</h3>
-                <Langkah1 alternatif={alternatif} />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-3">Matriks Normalisasi (R)</h3>
-                <Langkah2 alternatif={alternatif} />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-700 dark:text-slate-300 mb-3">Nilai Berbobot &amp; V</h3>
-                <Langkah3 alternatif={alternatif} />
-              </div>
+function KontenWP({ langkah, alternatif, kriteria, hasil }) {
+  if (langkah === 0) return <LangkahData alternatif={alternatif} kriteria={kriteria} />
+  if (langkah === 1) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 2: Bobot sebagai Pangkat
+        </h2>
+        <KotakArtinya>
+          Pada metode WP, bobot desimal <strong>w</strong> dijadikan pangkat. Kriteria <strong>Benefit</strong> berpangkat positif (+w), sedangkan <strong>Cost</strong> berpangkat negatif (-w).
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Kode</th>
+                <th className="text-left p-3">Kriteria</th>
+                <th className="text-center p-3">Jenis</th>
+                <th className="text-center p-3">Bobot (w)</th>
+                <th className="text-center p-3">Pangkat WP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hasil.bobotPangkat.map((b) => (
+                <tr key={b.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-bold text-primary-700 dark:text-primary-400">{b.kode}</td>
+                  <td className="p-3">{b.nama}</td>
+                  <td className="p-3 text-center capitalize">{b.jenis}</td>
+                  <td className="p-3 text-center font-mono">{formatDesimal(b.bobot, 4)}</td>
+                  <td className="p-3 text-center font-mono font-bold">
+                    {b.pangkat > 0 ? `+${formatDesimal(b.pangkat, 4)}` : formatDesimal(b.pangkat, 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          {hasil.bobotPangkat[0].kode} ({hasil.bobotPangkat[0].nama}) berjenis {hasil.bobotPangkat[0].jenis}, sehingga pangkatnya adalah <strong>{formatDesimal(hasil.bobotPangkat[0].pangkat, 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 2) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 3: Menghitung Vektor S
+        </h2>
+        <KotakArtinya>
+          Setiap nilai kriteria dipangkatkan dengan pangkat bobotnya lalu dikalikan semua: <strong>S = Π x^w</strong>.
+        </KotakArtinya>
+        {hasil.adaBenefitNol && (
+          <div className="mt-4 bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 rounded-xl p-4 flex gap-3 text-sm text-amber-900 dark:text-amber-200">
+            <AlertTriangle size={18} className="shrink-0 mt-0.5 text-amber-600" />
+            <div>
+              <strong>Peringatan nilai 0 pada WP:</strong>{' '}
+              {hasil.rumahBenefitNol.map((r) => `${r.kode} (${r.nama}) bernilai 0 pada ${r.kriteriaNol.join(', ')} sehingga S = 0`).join('; ')}.
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                {kriteria.map((k) => (
+                  <th key={k.kode} className="p-3 text-center">{k.kode}^w</th>
+                ))}
+                <th className="p-3 text-center font-bold text-primary-700 dark:text-primary-400">Vektor S</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  {hasil.faktor[i].map((f, j) => (
+                    <td key={j} className="p-3 text-center font-mono text-xs">{formatDesimal(f, 4)}</td>
+                  ))}
+                  <td className="p-3 text-center font-mono font-bold text-primary-700 dark:text-primary-400">
+                    {formatDesimal(hasil.S[i], 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          Vektor S untuk <strong>{alternatif[0].kode}</strong> = <strong>{formatDesimal(hasil.S[0], 4)}</strong>. Total ΣS = <strong>{formatDesimal(hasil.totalS, 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 3) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 4: Menghitung Vektor V
+        </h2>
+        <KotakArtinya>
+          Vektor <strong>V</strong> diperoleh dengan membagi nilai <strong>S</strong> masing-masing rumah terhadap total semua S (<strong>V = S / ΣS</strong>). Jika ΣS = 0, semua V bernilai 0.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                <th className="p-3 text-center">Vektor S</th>
+                <th className="p-3 text-center">ΣS</th>
+                <th className="p-3 text-center font-bold text-primary-700 dark:text-primary-400">V = S / ΣS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.S[i], 4)}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.totalS, 4)}</td>
+                  <td className="p-3 text-center font-mono font-bold text-primary-700 dark:text-primary-400">
+                    {formatDesimal(hasil.V[i], 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          V({alternatif[0].kode}) = {formatDesimal(hasil.S[0], 4)} / {formatDesimal(hasil.totalS, 4)} = <strong>{formatDesimal(hasil.V[0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  return <LangkahPeringkat hasil={hasil} metode="WP" nomorLangkah={5} />
+}
+
+function KontenTOPSIS({ langkah, alternatif, kriteria, hasil }) {
+  if (langkah === 0) return <LangkahData alternatif={alternatif} kriteria={kriteria} />
+  if (langkah === 1) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 2: Normalisasi (Matriks R)
+        </h2>
+        <KotakArtinya>
+          Setiap nilai dibagi akar jumlah kuadrat kolomnya: <strong>r = x / √Σx²</strong> (0 jika penyebut 0).
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                {kriteria.map((k) => (
+                  <th key={k.kode} className="p-3 text-center">{k.kode}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-primary-50/60 dark:bg-primary-900/20 text-xs">
+                <td className="p-2.5 font-semibold text-primary-700 dark:text-primary-400">Pembagi √Σx²</td>
+                {hasil.pembagi.map((p, j) => (
+                  <td key={j} className="p-2.5 text-center font-mono text-primary-700 dark:text-primary-400">
+                    {formatDesimal(p, 2)}
+                  </td>
+                ))}
+              </tr>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  {hasil.R[i].map((r, j) => (
+                    <td key={j} className="p-3 text-center font-mono text-xs">{formatDesimal(r, 4)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          Pada {kriteria[0].kode}, {alternatif[0].kode} bernilai {hasil.X[0][0]} dengan pembagi {formatDesimal(hasil.pembagi[0], 2)}, sehingga r = <strong>{formatDesimal(hasil.R[0][0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 2) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 3: Matriks Terbobot (Y)
+        </h2>
+        <KotakArtinya>
+          Setiap nilai normalisasi <strong>r</strong> dikalikan bobot kriteria <strong>w</strong>: <strong>y = w × r</strong>.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                {kriteria.map((k) => (
+                  <th key={k.kode} className="p-3 text-center">{k.kode} ({formatPersen(k.bobot)})</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  {hasil.Y[i].map((y, j) => (
+                    <td key={j} className="p-3 text-center font-mono text-xs">{formatDesimal(y, 4)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          y({alternatif[0].kode}, {kriteria[0].kode}) = {formatDesimal(kriteria[0].bobot, 3)} × {formatDesimal(hasil.R[0][0], 4)} = <strong>{formatDesimal(hasil.Y[0][0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 3) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 4: Solusi Ideal Positif (A+) &amp; Negatif (A-)
+        </h2>
+        <KotakArtinya>
+          Untuk Benefit, <strong>A+</strong> mengambil nilai y terbesar dan <strong>A-</strong> nilai terkecil. Untuk Cost, sebaliknya.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Kriteria</th>
+                <th className="p-3 text-center">Jenis</th>
+                <th className="p-3 text-center text-green-600 dark:text-green-400">Solusi Ideal Positif (A+)</th>
+                <th className="p-3 text-center text-red-600 dark:text-red-400">Solusi Ideal Negatif (A-)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {kriteria.map((k, j) => (
+                <tr key={k.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{k.kode} {k.nama}</td>
+                  <td className="p-3 text-center capitalize text-xs">{k.jenis}</td>
+                  <td className="p-3 text-center font-mono text-xs font-bold text-green-600 dark:text-green-400">
+                    {formatDesimal(hasil.idealPositif[j], 4)}
+                  </td>
+                  <td className="p-3 text-center font-mono text-xs font-bold text-red-600 dark:text-red-400">
+                    {formatDesimal(hasil.idealNegatif[j], 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          Pada {kriteria[0].kode} ({kriteria[0].jenis}), A+ = <strong>{formatDesimal(hasil.idealPositif[0], 4)}</strong> dan A- = <strong>{formatDesimal(hasil.idealNegatif[0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 4) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 5: Jarak ke Solusi Ideal (D+ &amp; D-)
+        </h2>
+        <KotakArtinya>
+          <strong>D+ = √Σ(y − A+)²</strong> adalah jarak ke kondisi terbaik (semakin kecil semakin baik). <strong>D- = √Σ(y − A-)²</strong> adalah jarak dari kondisi terburuk (semakin besar semakin baik).
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                <th className="p-3 text-center">Jarak Positif (D+)</th>
+                <th className="p-3 text-center">Jarak Negatif (D-)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.dPositif[i], 4)}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.dNegatif[i], 4)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          {alternatif[0].kode} memiliki D+ = <strong>{formatDesimal(hasil.dPositif[0], 4)}</strong> dan D- = <strong>{formatDesimal(hasil.dNegatif[0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  if (langkah === 5) {
+    return (
+      <div>
+        <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 mb-2">
+          Langkah 6: Nilai Preferensi (V)
+        </h2>
+        <KotakArtinya>
+          Nilai preferensi dihitung dengan <strong>V = D- / (D- + D+)</strong> (0 jika penyebut 0). Semakin dekat ke 1, semakin dekat dengan solusi ideal positif.
+        </KotakArtinya>
+        <div className="table-scroll mt-5">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800">
+                <th className="text-left p-3">Hunian</th>
+                <th className="p-3 text-center">D-</th>
+                <th className="p-3 text-center">D- + D+</th>
+                <th className="p-3 text-center font-bold text-primary-700 dark:text-primary-400">V = D- / (D- + D+)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alternatif.map((a, i) => (
+                <tr key={a.kode} className="border-b border-slate-100 dark:border-slate-700">
+                  <td className="p-3 font-semibold text-xs">{a.kode} {a.nama}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.dNegatif[i], 4)}</td>
+                  <td className="p-3 text-center font-mono text-xs">{formatDesimal(hasil.dNegatif[i] + hasil.dPositif[i], 4)}</td>
+                  <td className="p-3 text-center font-mono font-bold text-primary-700 dark:text-primary-400">
+                    {formatDesimal(hasil.V[i], 4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <KalimatContoh>
+          V({alternatif[0].kode}) = {formatDesimal(hasil.dNegatif[0], 4)} / {formatDesimal(hasil.dNegatif[0] + hasil.dPositif[0], 4)} = <strong>{formatDesimal(hasil.V[0], 4)}</strong>.
+        </KalimatContoh>
+      </div>
+    )
+  }
+  return <LangkahPeringkat hasil={hasil} metode="TOPSIS" nomorLangkah={7} />
+}
+
+const DAFTAR_LANGKAH_METODE = {
+  SAW: ['Data (X)', 'Normalisasi (R)', 'Nilai Berbobot & V', 'Peringkat'],
+  WP: ['Data (X)', 'Bobot Pangkat', 'Vektor S', 'Vektor V', 'Peringkat'],
+  TOPSIS: ['Data (X)', 'Normalisasi (R)', 'Matriks Y', 'Solusi Ideal', 'Jarak D+/D-', 'Preferensi (V)', 'Peringkat'],
+}
+
+// ─── Halaman Utama ─────────────────────────────────────────────────────────────
+export default function Perhitungan() {
+  const { alternatif, kriteria, metode, hasil, dataKosong } = useData()
+  const [langkah, setLangkah] = useState(0)
+  const [putarOtomatis, setPutarOtomatis] = useState(false)
+  const timerRef = useRef(null)
+
+  const labelLangkah = DAFTAR_LANGKAH_METODE[metode] || DAFTAR_LANGKAH_METODE.SAW
+  const totalLangkah = labelLangkah.length
+  const infoMetode = getInfoMetode(metode)
+
+  useEffect(() => {
+    setLangkah(0)
+    setPutarOtomatis(false)
+  }, [metode])
+
+  useEffect(() => {
+    if (!putarOtomatis) {
+      clearInterval(timerRef.current)
+      return
+    }
+    timerRef.current = setInterval(() => {
+      setLangkah((prev) => {
+        if (prev >= totalLangkah - 1) {
+          setPutarOtomatis(false)
+          return prev
+        }
+        return prev + 1
+      })
+    }, 3500)
+    return () => clearInterval(timerRef.current)
+  }, [putarOtomatis, totalLangkah])
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold text-slate-800 dark:text-slate-100 mb-1">
+            Perhitungan Metode {infoMetode.nama}
+          </h1>
+          <p className="text-slate-500 dark:text-slate-400">
+            {infoMetode.ringkasan}
+          </p>
+        </div>
+        <PilihMetode />
+      </div>
+
+      <BannerDataKosong dataKosong={dataKosong} />
+
+      {hasil && (
+        <>
+          {/* Indikator langkah */}
+          <div className="flex flex-wrap items-center gap-2 mb-6">
+            {labelLangkah.map((judul, idx) => (
+              <button
+                key={judul}
+                type="button"
+                onClick={() => { setPutarOtomatis(false); setLangkah(idx) }}
+                className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all ${
+                  langkah === idx
+                    ? 'bg-primary-700 text-white shadow-sm'
+                    : idx < langkah
+                      ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {idx + 1}. {judul}
+              </button>
+            ))}
+          </div>
+
+          {/* Kontrol stepper */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setPutarOtomatis(false); setLangkah((p) => Math.max(0, p - 1)) }}
+                disabled={langkah === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700
+                  text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <ChevronLeft size={16} /> Sebelumnya
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPutarOtomatis(false); setLangkah((p) => Math.min(totalLangkah - 1, p + 1)) }}
+                disabled={langkah === totalLangkah - 1}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary-700 hover:bg-primary-800
+                  text-sm font-semibold text-white disabled:opacity-40 transition-colors"
+              >
+                Selanjutnya <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (langkah >= totalLangkah - 1) setLangkah(0)
+                setPutarOtomatis((p) => !p)
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary-300 dark:border-primary-700
+                text-primary-700 dark:text-primary-300 text-sm font-semibold hover:bg-primary-50 dark:hover:bg-primary-900/30 transition-colors"
+            >
+              {putarOtomatis ? <Pause size={15} /> : <Play size={15} />}
+              {putarOtomatis ? 'Hentikan' : 'Putar Otomatis'}
+            </button>
+          </div>
+
+          {/* Konten langkah aktif */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${metode}-${langkah}`}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2 }}
+              className="bg-white dark:bg-[#1E293B] rounded-2xl shadow-card border border-slate-100 dark:border-slate-700 p-6"
+            >
+              {metode === 'SAW' && (
+                <KontenSAW langkah={langkah} alternatif={alternatif} kriteria={kriteria} hasil={hasil} />
+              )}
+              {metode === 'WP' && (
+                <KontenWP langkah={langkah} alternatif={alternatif} kriteria={kriteria} hasil={hasil} />
+              )}
+              {metode === 'TOPSIS' && (
+                <KontenTOPSIS langkah={langkah} alternatif={alternatif} kriteria={kriteria} hasil={hasil} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </>
+      )}
     </div>
   )
 }

@@ -1,68 +1,67 @@
 // src/lib/saw.js
-// Fungsi murni metode SAW (Simple Additive Weighting)
-// Semua fungsi tidak memiliki efek samping (pure functions)
+// Fungsi murni metode SAW (Simple Additive Weighting) dengan kriteria dinamis
 
-import { KRITERIA } from '../data/kriteria.js'
+import { KRITERIA_BAWAAN, getNilaiAlternatif } from '../data/kriteria.js'
 
 /**
- * Bangun matriks keputusan X dari daftar alternatif
- * Kolom: [b1, b2, b3, b4, b5, b6]
+ * Bangun matriks keputusan X dari daftar alternatif dan daftar kriteria
  * @param {Array} alternatif - daftar rumah
+ * @param {Array} kriteria - daftar kriteria aktif
  * @returns {number[][]} matriks X
  */
-export function hitungMatriksKeputusan(alternatif) {
-  return alternatif.map((a) => [a.b1, a.b2, a.b3, a.b4, a.b5, a.b6])
+export function hitungMatriksKeputusan(alternatif, kriteria = KRITERIA_BAWAAN) {
+  return alternatif.map((a) =>
+    kriteria.map((k) => {
+      const val = getNilaiAlternatif(a, k.kode)
+      return val === undefined ? 0 : val
+    })
+  )
 }
 
 /**
- * Normalisasi matriks X menjadi matriks R
- * - Benefit (B2, B4, B5, B6): r = nilai / max kolom (jika max=0 maka r=0)
- * - Cost   (B1, B3):          r = min kolom / nilai
+ * Normalisasi matriks X menjadi matriks R (SAW)
+ * - Benefit: r = x / max (jika max = 0 maka r = 0)
+ * - Cost:    r = min / x (jika x = 0 maka r = 0)
  * @param {number[][]} matriksX
+ * @param {Array} kriteria
  * @returns {number[][]} matriks R
  */
-export function normalisasi(matriksX) {
-  const jumlahKriteria = KRITERIA.length  // 6
+export function normalisasi(matriksX, kriteria = KRITERIA_BAWAAN) {
+  const minMax = getMinMax(matriksX, kriteria)
 
-  return matriksX.map((baris, _i) => {
-    return KRITERIA.map((k, j) => {
-      const kolom = matriksX.map((b) => b[j])
+  return matriksX.map((baris) =>
+    kriteria.map((k, j) => {
       const nilaiSel = baris[j]
+      const { min, max } = minMax[j]
 
       if (k.jenis === 'benefit') {
-        // Benefit: dibagi nilai terbesar
-        const maks = Math.max(...kolom)
-        return maks === 0 ? 0 : nilaiSel / maks
-      } else {
-        // Cost: nilai terkecil dibagi nilai sel
-        const min = Math.min(...kolom)
-        return nilaiSel === 0 ? 0 : min / nilaiSel
+        return max === 0 ? 0 : nilaiSel / max
       }
+      return nilaiSel === 0 ? 0 : min / nilaiSel
     })
-  })
+  )
 }
 
 /**
  * Hitung nilai akhir V untuk tiap alternatif
- * V = jumlah (bobot[j] * r[i][j])
+ * V = Σ(w × r)
  * @param {number[][]} matriksR - hasil normalisasi
+ * @param {Array} kriteria
  * @returns {number[]} array V per alternatif (presisi penuh)
  */
-export function hitungNilaiAkhir(matriksR) {
-  return matriksR.map((baris) => {
-    // Jumlahkan bobot * r untuk tiap kriteria
-    return KRITERIA.reduce((total, k, j) => total + k.bobot * baris[j], 0)
-  })
+export function hitungNilaiAkhir(matriksR, kriteria = KRITERIA_BAWAAN) {
+  return matriksR.map((baris) =>
+    kriteria.reduce((total, k, j) => total + Number(k.bobot) * baris[j], 0)
+  )
 }
 
 /**
- * Hitung peringkat berdasarkan V
+ * Hitung peringkat berdasarkan V terbesar
  * Nilai sama (dibulatkan 6 desimal) mendapat peringkat yang sama
  * @param {number[]} nilaiV
  * @returns {number[]} array peringkat per alternatif
  */
 export function hitungPeringkat(nilaiV) {
-  // Buat salinan terurut dari besar ke kecil (6 desimal)
   const diurutkan = [...nilaiV]
     .map((v, i) => ({ v: Math.round(v * 1e6) / 1e6, i }))
     .sort((a, b) => b.v - a.v)
@@ -72,7 +71,7 @@ export function hitungPeringkat(nilaiV) {
 
   diurutkan.forEach((item, idx) => {
     if (idx > 0 && item.v < diurutkan[idx - 1].v) {
-      rankSaat = idx + 1  // peringkat berikutnya jika nilai berbeda
+      rankSaat = idx + 1
     }
     peringkat[item.i] = rankSaat
   })
@@ -82,59 +81,59 @@ export function hitungPeringkat(nilaiV) {
 
 /**
  * Fungsi utama: hitung semua hasil SAW sekaligus
- * @param {Array} alternatif - daftar rumah dari storage
- * @returns {{ X, R, V, peringkat, ratingBintang, detail }} semua hasil perhitungan
+ * @param {Array} alternatif
+ * @param {Array} kriteria
+ * @returns {object|null}
  */
-export function hitungSemua(alternatif) {
-  if (!alternatif || alternatif.length < 2) {
-    return null  // perlu minimal 2 alternatif
+export function hitungSemua(alternatif, kriteria = KRITERIA_BAWAAN) {
+  if (!alternatif || alternatif.length < 2 || !kriteria || kriteria.length < 1) {
+    return null
   }
 
-  // Langkah 1: Matriks keputusan
-  const X = hitungMatriksKeputusan(alternatif)
-
-  // Langkah 2: Normalisasi
-  const R = normalisasi(X)
-
-  // Langkah 3: Nilai akhir
-  const V = hitungNilaiAkhir(R)
-
-  // Langkah 4: Peringkat
+  const X = hitungMatriksKeputusan(alternatif, kriteria)
+  const R = normalisasi(X, kriteria)
+  const V = hitungNilaiAkhir(R, kriteria)
   const peringkat = hitungPeringkat(V)
-
-  // Rating bintang = V × 5, tampilkan 2 desimal (hanya tampilan)
   const ratingBintang = V.map((v) => v * 5)
 
-  // Detail per alternatif (berguna untuk tampilan detail)
   const detail = alternatif.map((a, i) => ({
     ...a,
-    r: R[i],                      // array nilai r per kriteria
-    v: V[i],                      // nilai akhir V
-    peringkat: peringkat[i],      // peringkat
-    ratingBintang: ratingBintang[i], // V × 5
-    // Komponen bobot × r per kriteria
-    komponenV: KRITERIA.map((k, j) => ({
+    r: R[i],
+    v: V[i],
+    peringkat: peringkat[i],
+    ratingBintang: ratingBintang[i],
+    komponenV: kriteria.map((k, j) => ({
       kode: k.kode,
       nama: k.nama,
-      bobot: k.bobot,
+      bobot: Number(k.bobot),
       r: R[i][j],
-      kontribusi: k.bobot * R[i][j],
+      kontribusi: Number(k.bobot) * R[i][j],
     })),
   }))
 
-  // Urutkan detail berdasarkan peringkat
   const detailUrut = [...detail].sort((a, b) => a.peringkat - b.peringkat)
 
-  return { X, R, V, peringkat, ratingBintang, detail, detailUrut }
+  return {
+    metode: 'SAW',
+    X,
+    R,
+    V,
+    peringkat,
+    ratingBintang,
+    ratingRelatifJuara: false,
+    detail,
+    detailUrut,
+  }
 }
 
 /**
- * Ambil nilai min/max per kolom dari matriks X (untuk tampilan normalisasi)
+ * Ambil nilai min/max per kolom dari matriks X
  * @param {number[][]} matriksX
- * @returns {Array<{min, max}>} per kolom
+ * @param {Array} kriteria
+ * @returns {Array<{kode, jenis, min, max}>}
  */
-export function getMinMax(matriksX) {
-  return KRITERIA.map((k, j) => {
+export function getMinMax(matriksX, kriteria = KRITERIA_BAWAAN) {
+  return kriteria.map((k, j) => {
     const kolom = matriksX.map((b) => b[j])
     return {
       kode: k.kode,
